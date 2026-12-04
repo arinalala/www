@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Document viewer</title>
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#000; --fg:#c8c8c8; --warn:#ff5555; --amber:#ffff55; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font-family:"VT323","Lucida Console","Courier New",monospace; overflow:hidden; }
+  #start { font-size:1.4rem; position:fixed; inset:0; z-index:40; display:flex; align-items:center; justify-content:center;
+    flex-direction:column; gap:1rem; background:var(--bg); text-align:center; padding:1rem; }
+  button { font:inherit; background:transparent; color:var(--fg); border:2px solid var(--fg);
+    padding:.8rem 1.6rem; cursor:pointer; font-size:1.4rem; }
+  button:hover,button:focus-visible { background:var(--fg); color:var(--bg); outline:none; }
+  #term { position:relative; z-index:2; height:100%; padding:1.2rem; overflow:hidden; display:none;
+    font-size:clamp(1.15rem,2.8vw,1.55rem); line-height:1.3; white-space:pre-wrap; }
+  .warn { color:var(--warn); } .amber { color:var(--amber); } .dim { opacity:.6; }
+  body.shake #term, body.shake #pops { animation:shake .1s infinite; }
+  @keyframes shake { 0%{transform:translate(0,0)} 25%{transform:translate(-3px,2px)} 50%{transform:translate(3px,-2px)} 75%{transform:translate(-2px,-3px)} 100%{transform:translate(2px,3px)} }
+
+  /* popups */
+  #pops { position:fixed; inset:0; z-index:10; pointer-events:none; overflow:hidden; }
+  .pop { position:absolute; width:min(330px,78vw); background:#101010; border:2px solid var(--warn);
+    pointer-events:auto; animation:popin .12s ease-out, bord .7s steps(2) infinite; }
+  .pop.wide { width:min(560px,94vw); }
+  .pop.amber { border-color:var(--amber); }
+  .pop.amber .bar { background:var(--amber); } .pop.amber .bar b { color:var(--amber); }
+  .pop .bar { display:flex; justify-content:space-between; align-items:center; background:var(--warn);
+    color:#000; font-weight:bold; padding:.15rem .5rem; font-size:1.1rem; }
+  .pop .bar b { cursor:pointer; background:#000; color:var(--warn); padding:0 .45rem; }
+  .pop .body { padding:.5rem .7rem; font-size:1.15rem; color:#e8e8e8; line-height:1.2; }
+  .pop.deny { animation:denyshake .35s linear, bord .7s steps(2) infinite; }
+  @keyframes denyshake { 0%,100%{transform:translateX(0)} 20%{transform:translateX(-8px)} 40%{transform:translateX(8px)} 60%{transform:translateX(-6px)} 80%{transform:translateX(6px)} }
+  .pop.out { animation:popout .12s ease-in forwards; }
+  @keyframes popin { from{transform:scale(.4);opacity:0} to{transform:scale(1);opacity:1} }
+  @keyframes popout { to{transform:scale(.7);opacity:0} }
+  @keyframes bord { 50% { border-color:#fff; } }
+
+  /* full screens */
+  .screen { position:fixed; inset:0; display:none; align-items:center; justify-content:center;
+    flex-direction:column; text-align:center; padding:1rem; }
+  #lock { z-index:12; background:#000; color:var(--warn); }
+  #lock h1 { font-size:clamp(1.8rem,7vw,4rem); margin:0 0 .6rem; position:relative; animation:glitch .35s steps(2) infinite; }
+  #lock h1::before,#lock h1::after { content:attr(data-t); position:absolute; left:0; right:0; }
+  #lock h1::before { color:#0ff; transform:translate(-3px,0); mix-blend-mode:screen; clip-path:inset(0 0 55% 0); }
+  #lock h1::after { color:#f0f; transform:translate(3px,0); mix-blend-mode:screen; clip-path:inset(50% 0 0 0); }
+  #lock p { font-size:clamp(1.2rem,3.2vw,1.8rem); margin:.3rem 0; }
+  #count { font-size:clamp(1.4rem,5vw,2.5rem)!important; margin-top:1rem!important; }
+  @keyframes glitch { 0%{transform:translate(0)} 50%{transform:translate(-4px,2px)} 100%{transform:translate(4px,-2px)} }
+  #dead { z-index:20; background:#000; color:#aaa; font-size:1.5rem; }
+  #reveal { z-index:25; background:var(--bg); font-size:1.4rem; }
+  #reveal h1 { font-size:clamp(2rem,8vw,4.5rem); margin:0; }
+  @media (prefers-reduced-motion:reduce) { .pop,#lock h1,body.shake #term,body.shake #pops { animation:none; } }
+</style>
+</head>
+<body>
+
+<div id="start" class="screen" style="display:flex">
+  <h2>Secure document</h2>
+  <p>Click to open the shared file.</p>
+  <button id="go">Open file</button>
+</div>
+
+<div id="term"></div>
+<div id="pops"></div>
+
+<div id="lock" class="screen">
+  <h1 data-t="SYSTEM COMPROMISED">SYSTEM COMPROMISED</h1>
+  <p>All files have been encrypted.</p>
+  <p>Device locked by remote administrator.</p>
+  <p id="count">WIPE IN 8…</p>
+</div>
+
+<div id="dead" class="screen">
+  <div>Connection terminated by remote host.</div>
+  <div class="dim" id="deadsub"></div>
+</div>
+
+<div id="reveal" class="screen">
+  <h1>😂 GOTCHA!</h1>
+  <p>Nothing was hacked. Your files are totally fine.</p>
+  <p class="dim">(Press F5 to see it again)</p>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const rnd = (a,b) => a + Math.random()*(b-a);
+
+// ---- Sound (only after her click) ----
+let ac;
+function beep(f=440, d=.1, type='square', v=.04){
+  try {
+    ac = ac || new (window.AudioContext||window.webkitAudioContext)();
+    const o=ac.createOscillator(), g=ac.createGain();
+    o.type=type; o.frequency.value=f; g.gain.value=v;
+    o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime+d);
+  } catch(e){}
+}
+const ding = () => beep(rnd(500,1000),.06,'square',.03);
+function alarm(){ beep(880,.22,'sawtooth',.05); setTimeout(()=>beep(620,.22,'sawtooth',.05),240); }
+
+// ---- Popups: come in fast, then vanish ----
+const pops = $('pops');
+const msgs = [
+  ["⚠ SICHERHEITSVERLETZUNG","Unbefugter Zugriff auf dieses Gerät erkannt."],
+  ["Remote-Sitzung gestartet","Benutzer 'root' verbunden von 185.xx.xx.xx"],
+  ["Virenschutz deaktiviert","Echtzeitschutz wurde ausgeschaltet."],
+  ["Firewall deaktiviert","Eingehende Verbindungen sind jetzt erlaubt."],
+  ["Keylogger aktiv","Tastatureingaben werden aufgezeichnet."],
+  ["Passwörter exportiert","87 gespeicherte Logins kopiert."],
+  ["Browserdaten kopiert","Verlauf, Cookies und Autofill an Remote-Server gesendet."],
+  ["Unbekannter Prozess","payload.exe mit Administratorrechten gestartet."],
+  ["Netzwerkverkehr","2,4 GB werden auf unbekannten Server hochgeladen..."],
+  ["Dateien verschlüsselt","Dokumente, Fotos und Videos sind jetzt gesperrt."],
+  ["Adminrechte geändert","Dein Konto wurde aus den Administratoren entfernt."],
+  ["Kritischer Fehler 0xDEAD","Kernel-Modul konnte nicht geladen werden. System instabil."],
+  ["Nachrichten abgerufen","Chatverlauf wurde kopiert."],
+  ["Sicherheitsupdate","Gerät nicht ausschalten!"],
+];
+let flood = false, floodTimer = null, maxPops = 12;
+function spawnPop(life){
+  if (pops.children.length >= maxPops) return;
+  const [t,m] = msgs[Math.random()*msgs.length|0];
+  const d = document.createElement('div');
+  const wide = Math.random()<.3;
+  d.className = 'pop' + (wide?' wide':'') + (Math.random()<.3?' amber':'');
+  const w = wide ? Math.min(560, innerWidth*.94) : Math.min(330, innerWidth*.78);
+  d.style.left = rnd(0, Math.max(1, innerWidth-w))+'px';
+  d.style.top  = rnd(0, Math.max(1, innerHeight-125))+'px';
+  d.innerHTML = '<div class="bar"><span></span><b role="button" tabindex="0">X</b></div><div class="body"></div>';
+  d.querySelector('span').textContent = t;
+  d.querySelector('.body').textContent = m;
+  const kill = () => { d.classList.add('out'); setTimeout(() => d.remove(), 130); };
+  const bodyEl = d.querySelector('.body');
+  d.querySelector('b').addEventListener('click', () => {      // can't be closed
+    bodyEl.textContent = 'ZUGRIFF VERWEIGERT';
+    d.classList.remove('deny'); void d.offsetWidth; d.classList.add('deny');
+    beep(150,.2,'sawtooth',.06);
+    setTimeout(() => { bodyEl.textContent = m; }, 900);
+  });
+  pops.appendChild(d); ding();
+  if (life) setTimeout(kill, life*rnd(.6,1.4));   // popups also vanish on their own
+}
+// accelerate from startDelay down to endDelay over `ms`, popups live ~`life` ms
+function startFlood(ms, startDelay, endDelay, life, max){
+  flood = true; maxPops = max;
+  const t0 = performance.now();
+  (function loop(){
+    if (!flood) return;
+    const k = Math.min(1, (performance.now()-t0)/ms);
+    spawnPop(life);
+    floodTimer = setTimeout(loop, startDelay + (endDelay-startDelay)*k);
+  })();
+}
+function stopFlood(){ flood = false; clearTimeout(floodTimer); }
+async function purge(){          // everything vanishes at once
+  stopFlood();
+  [...pops.children].forEach(p => p.classList.add('out'));
+  await sleep(160); pops.innerHTML = '';
+}
+
+// ---- Terminal ----
+const term = $('term');
+async function typeLine(text, cls, speed=12){
+  const el = document.createElement('div'); if (cls) el.className = cls; term.appendChild(el);
+  for (const ch of text){ el.textContent += ch; await sleep(speed); }
+  beep(cls?300:700,.03,'square',.025);
+}
+async function bar(label, ms, cls){
+  const el = document.createElement('div'); if (cls) el.className = cls; term.appendChild(el);
+  const steps = 25;
+  for (let i=0;i<=steps;i++){
+    const p = Math.round(i/steps*100);
+    el.textContent = label+' ['+'█'.repeat(i*20/steps|0)+'░'.repeat(20-(i*20/steps|0))+'] '+p+'%';
+    await sleep(ms/steps);
+  }
+}
+const files = ['Documents/taxes_2025.pdf','Photos/IMG_4021.jpg','Photos/holiday_final.mp4','Desktop/passwords.txt',
+  'Documents/CV_new.docx','Downloads/setup_installer.exe','Photos/IMG_0187.jpg','Documents/notes.txt',
+  'Music/playlist.m3u','Desktop/homework_final_FINAL.docx','Photos/screenshot_112.png','Documents/bank_stmt.pdf'];
+async function encryptList(n, offset=0){
+  for (let i=0;i<n;i++){
+    const f = files[(i+offset)%files.length];
+    const el = document.createElement('div'); el.className='warn';
+    el.textContent = '[LOCKED] '+f+'.locked'; term.appendChild(el);
+    term.scrollTop = term.scrollHeight;
+    if (i%3===0) ding();
+    await sleep(95);
+  }
+}
+
+// ---- Show / flow ----
+const show = (id, on=true) => $(id).style.display = on ? 'flex' : 'none';
+async function run(){
+  show('start', false);
+  term.style.display = 'block';
+  try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); } catch(e){}
+
+  // 1) Quiet break-in
+  const lines = [
+    ["BIOS Version 08.00.15   Build 12/05/2026","",8],
+    ["CPU: Detecting...   Memory Test: 16384 MB OK","",8],
+    ["Boot sector integrity check ...... FAILED","amber",8],
+    ["WARNING: Remote session established before OS load","warn",10],
+    ["root@mainframe:~# nmap -sS --open 192.168.0.0/24","",10],
+    ["Discovered open port 445/tcp on 192.168.0.14","dim",8],
+    ["root@mainframe:~# ./exploit --target 192.168.0.14 --silent","",10],
+    ["[+] injecting payload ............ OK","",8],
+    ["[+] bypassing firewall ........... OK","",8],
+    ["[+] privilege escalation ......... ROOT","",8],
+    ["[+] disabling antivirus .......... DONE","amber",8],
+  ];
+  for (const [t,c,sp] of lines){ await typeLine(t,c,sp); await sleep(260); }
+  document.body.classList.add('red');
+  await typeLine("[!] ACCESS GRANTED — copying data...", 'warn', 10);
+  await bar('[!] copying', 1500, 'warn');
+
+  // 2) Popup flood #1 — builds fast, then wiped
+  document.body.classList.add('shake');
+  startFlood(6000, 800, 380, 0, 12);
+  await sleep(6500);
+  await purge();
+  document.body.classList.remove('shake');
+  term.innerHTML = '';
+
+  // 3+4) Encryption scroll + popups, done twice (fewer popups each time)
+  const rounds = [
+    { cmd:'./encrypt --all --key=****',        offset:0, pops:8, ms:3200 },
+    { cmd:'./encrypt --deep --shadow-copies',  offset:5, pops:6, ms:3000 },
+  ];
+  for (const r of rounds){
+    term.innerHTML = '';
+    await typeLine('root@mainframe:~# '+r.cmd, 'warn', 10);
+    await sleep(300);
+    await encryptList(26, r.offset);
+    await bar('[!] encrypting', 1600, 'warn');
+    await sleep(300);
+    document.body.classList.add('shake');
+    startFlood(r.ms, 700, 450, 0, r.pops);
+    await sleep(r.ms + 800);
+    await purge();
+    document.body.classList.remove('shake');
+  }
+  term.style.display = 'none';
+
+  // 5) Lock screen with a light trickle of popups
+  show('lock');
+  startFlood(1, 1500, 1500, 0, 5);
+  for (let i=8; i>0; i--){ $('count').textContent = 'WIPE IN '+i+'…'; alarm(); await sleep(900); }
+  await purge();
+
+  // 6) Cut to black, then reveal
+  show('lock', false);
+  document.body.classList.remove('red');
+  show('dead');
+  $('deadsub').textContent = '';
+  await sleep(1800);
+  show('dead', false);
+  show('reveal');
+  beep(660,.15,'sine',.06); setTimeout(()=>beep(880,.25,'sine',.06),170);
+}
+$('go').addEventListener('click', run);
+</script>
+</body>
+</html>
