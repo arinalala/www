@@ -23,15 +23,15 @@
 
   /* popups */
   #pops { position:fixed; inset:0; z-index:10; pointer-events:none; overflow:hidden; }
-  .pop { position:absolute; width:min(330px,78vw); background:#101010; border:2px solid var(--warn);
+  .pop { position:absolute; width:min(470px,88vw); background:#101010; border:2px solid var(--warn);
     pointer-events:auto; animation:popin .12s ease-out, bord .7s steps(2) infinite; }
-  .pop.wide { width:min(560px,94vw); }
+  .pop.wide { width:min(780px,96vw); }
   .pop.amber { border-color:var(--amber); }
   .pop.amber .bar { background:var(--amber); } .pop.amber .bar b { color:var(--amber); }
   .pop .bar { display:flex; justify-content:space-between; align-items:center; background:var(--warn);
-    color:#000; font-weight:bold; padding:.15rem .5rem; font-size:1.1rem; }
-  .pop .bar b { cursor:pointer; background:#000; color:var(--warn); padding:0 .45rem; }
-  .pop .body { padding:.5rem .7rem; font-size:1.15rem; color:#e8e8e8; line-height:1.2; }
+    color:#000; font-weight:bold; padding:.3rem .7rem; font-size:1.6rem; }
+  .pop .bar b { cursor:pointer; background:#000; color:var(--warn); padding:0 .7rem; }
+  .pop .body { padding:.8rem 1rem; font-size:1.7rem; color:#e8e8e8; line-height:1.2; }
   .pop.deny { animation:denyshake .35s linear, bord .7s steps(2) infinite; }
   @keyframes denyshake { 0%,100%{transform:translateX(0)} 20%{transform:translateX(-8px)} 40%{transform:translateX(8px)} 60%{transform:translateX(-6px)} 80%{transform:translateX(6px)} }
   .pop.out { animation:popout .12s ease-in forwards; }
@@ -80,7 +80,7 @@
 </div>
 
 <div id="reveal" class="screen">
-  <h1> PENIS!</h1>
+  <h1>Penis</h1>
   <p>Hop Hop Jivani</p>
   <p class="dim">(Press F5 to see it again)</p>
 </div>
@@ -128,9 +128,9 @@ function spawnPop(life){
   const d = document.createElement('div');
   const wide = Math.random()<.3;
   d.className = 'pop' + (wide?' wide':'') + (Math.random()<.3?' amber':'');
-  const w = wide ? Math.min(560, innerWidth*.94) : Math.min(330, innerWidth*.78);
+  const w = wide ? Math.min(780, innerWidth*.96) : Math.min(470, innerWidth*.88);
   d.style.left = rnd(0, Math.max(1, innerWidth-w))+'px';
-  d.style.top  = rnd(0, Math.max(1, innerHeight-125))+'px';
+  d.style.top  = rnd(0, Math.max(1, innerHeight-200))+'px';
   d.innerHTML = '<div class="bar"><span></span><b role="button" tabindex="0">X</b></div><div class="body"></div>';
   d.querySelector('span').textContent = t;
   d.querySelector('.body').textContent = m;
